@@ -196,6 +196,13 @@ class CycleSpec:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
+class StopCycle(Exception):
+    """Raised by an ``on_epoch`` callback to end the cycle after the epoch that just
+    finished. Unlike any other exception from the callback, :func:`train_cycle`
+    catches it: the epoch is already logged and checkpointed, the full validation
+    set is evaluated as at a normal cycle boundary, and the summary is returned."""
+
+
 def _sync(device: torch.device) -> None:
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -209,7 +216,11 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
 
     ``on_epoch(epoch, record)``, when given, is called after every epoch has been
     logged and checkpointed, with the record written to ``metrics_log``. It may
-    raise to end the cycle early, e.g. a hyperparameter search pruning a trial.
+    raise to abandon the cycle, e.g. a hyperparameter search pruning a trial; the
+    exception propagates. Raising :class:`StopCycle` instead ends the cycle
+    cleanly at that epoch (an early-stopping rule): the full validation set is
+    evaluated and logged as a ``cycle_boundary`` row, and the summary reports the
+    epochs actually trained with ``stopped_early: True``.
     """
     config, device = state.config, state.device
     manager = CheckpointManager(checkpoint_dir, save_every_n_epochs=checkpoint_every)
@@ -220,6 +231,8 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
     train_seconds = validation_seconds = 0.0
     last_full: Optional[Dict] = None
     last_sub: Optional[Dict] = None
+    epochs_run = spec.epochs
+    stopped_early = False
 
     for epoch in range(spec.start_epoch, spec.epochs):
         cumulative = spec.cumulative_epoch_start + epoch
@@ -304,7 +317,11 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
                             "n_train": spec.n_train, "strategy": spec.strategy})
 
         if on_epoch is not None:
-            on_epoch(epoch, record)
+            try:
+                on_epoch(epoch, record)
+            except StopCycle as stop:
+                stopped_early, epochs_run = not boundary, epoch + 1
+                log_phase("EPOCH", f"cycle {spec.cycle} stopped after epoch {epoch}: {stop}")
 
         summary = (f"train {train_stats.get('loss_combined_mean', float('nan')):.4e} | "
                    f"val {val_loss['loss_combined_mean']:.4e}")
@@ -315,10 +332,33 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
                         + (" [full V]" if boundary else " [subsample]"))
         log_phase("EPOCH", f"done in {format_duration(perf_counter() - epoch_started)} | "
                            + summary)
+        if epochs_run != spec.epochs:
+            break
+
+    if stopped_early:
+        # The cycle ended before its last scheduled epoch, so the boundary evaluation
+        # on the whole validation set has not run yet; run it now, on the same model.
+        t_val = perf_counter()
+        cumulative = spec.cumulative_epoch_start + epochs_run - 1
+        frame = evaluate_metrics(state.model, validation.full_loader, validation.full_ids,
+                                 device=device, settings=validation.settings,
+                                 desc=f"cycle {spec.cycle} full V (stopped early)")
+        frame.to_csv(val_dir / f"cycle_{spec.cycle:02d}_full_gamma_{gamma_label}.csv", index=False)
+        last_full = summarise_metrics(frame)
+        last_sub = summarise_metrics(frame, validation.subsample_ids)
+        validation_seconds += perf_counter() - t_val
+        metrics_log.log({
+            "cycle": spec.cycle, "epoch_in_cycle": epochs_run - 1, "cumulative_epoch": cumulative,
+            "n_train": spec.n_train, "strategy": spec.strategy, "cycle_boundary": True,
+            "stopped_early": True, "evaluation_only": True,
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "lr": get_lr(state.optimizer), "val_loss": state.prev_val,
+            "metrics_subsample": last_sub, "metrics_full": last_full,
+            "gamma_label": gamma_label, **spec.extra})
 
     return {"checkpoint": str(checkpoint_dir / "last.pth"),
-            "cumulative_epoch_end": spec.cumulative_epoch_start + spec.epochs,
-            "epochs_trained": spec.epochs - spec.start_epoch,
+            "cumulative_epoch_end": spec.cumulative_epoch_start + epochs_run,
+            "epochs_trained": epochs_run - spec.start_epoch, "stopped_early": stopped_early,
             "train_seconds": train_seconds, "validation_seconds": validation_seconds,
             "gpu_seconds": train_seconds + validation_seconds,
             "wall_seconds": perf_counter() - started,

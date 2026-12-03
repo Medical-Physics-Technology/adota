@@ -36,6 +36,23 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
 
 ### Added
 
+- **`scripts/training/al_training_loop.py`**: the active-learning training loop. One arm
+  starts from a trained model and, every cycle, draws candidates from a labelled pool,
+  scores them, lets a strategy pick `k`, reveals their labels and trains on the base records
+  plus everything acquired, with a fixed share of each batch drawn from acquired records.
+  Config `scripts/training/config_al_training_loop.yaml`; guide, parameter reference and
+  the sampling math in `scripts/training/README.md`. The first experiment's two arms are
+  `config_al_run1_topk.yaml` and `config_al_run1_random.yaml` (15% of the pool per cycle,
+  4 cycles of a fixed 25 epochs, plain shuffle of base plus acquired). Library:
+  `src.active_learning.training_loop` (`interfaces`, `config`, `sources`, `candidates`,
+  `scoring`, `labelling`, `stopping`, `ledger`, `run_state`, `loop`). The candidate source, scorer, label
+  provider and stopping rule are registered by name (`CANDIDATE_SOURCES`, `SCORERS`,
+  `LABEL_PROVIDERS`, `STOPPING_RULES`); strategies stay in
+  `src.active_learning.retrospective.sampling`.
+- **`StopCycle`** in `src.active_learning.retrospective.trainer`: raised from an `on_epoch`
+  callback, it ends a cycle of `train_cycle` cleanly at that epoch (the whole validation set
+  is evaluated and logged, the summary carries `stopped_early`). The summary of every
+  `train_cycle` call gains the key `stopped_early`; callers that never raise it are unchanged.
 - **`scripts/active_learning/engine_error_drivers.py`**: what drives the dose error of ADoTA
   and the pencil beam (EXP-0023). Stages `pba`, `adota`, `score`, `panels`, `analyse`,
   `ct_vs_error`, `dataset_overview`, `voxel_hu_error`, `voxel_decomposition`, `score_table`;
