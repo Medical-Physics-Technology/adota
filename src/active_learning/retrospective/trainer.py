@@ -194,6 +194,10 @@ class CycleSpec:
     eval_every: int
     start_epoch: int = 0
     extra: Dict[str, Any] = field(default_factory=dict)
+    cadence_gamma: bool = True
+    """Whether the metric set on the ``eval_every`` cadence includes gamma. ``False``
+    logs MAPE, RDE and dR80 there and leaves ``gpr`` NaN; the cycle boundary always
+    computes gamma on the whole validation set."""
 
 
 class StopCycle(Exception):
@@ -278,9 +282,11 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
             frame = evaluate_metrics(state.model, validation.subsample_loader,
                                      validation.subsample_ids, device=device,
                                      settings=validation.settings,
-                                     desc=f"cycle {spec.cycle} epoch {epoch} subsample")
+                                     desc=f"cycle {spec.cycle} epoch {epoch} subsample",
+                                     with_gamma=spec.cadence_gamma)
+            suffix = f"gamma_{gamma_label}" if spec.cadence_gamma else "no_gamma"
             frame.to_csv(val_dir / f"cycle_{spec.cycle:02d}_epoch_{cumulative:04d}_"
-                                   f"subsample_gamma_{gamma_label}.csv", index=False)
+                                   f"subsample_{suffix}.csv", index=False)
             metrics_sub = summarise_metrics(frame)
         if metrics_sub is not None:
             last_sub = metrics_sub
@@ -326,7 +332,9 @@ def train_cycle(state: TrainState, train_loader: DataLoader, validation: Validat
         summary = (f"train {train_stats.get('loss_combined_mean', float('nan')):.4e} | "
                    f"val {val_loss['loss_combined_mean']:.4e}")
         if metrics_sub is not None:
-            summary += (f" | GPR {metrics_sub['gpr_mean']:.4f} (p05 {metrics_sub['gpr_p05']:.4f})"
+            gamma_part = (f"GPR {metrics_sub['gpr_mean']:.4f} (p05 {metrics_sub['gpr_p05']:.4f})"
+                          if metrics_sub.get("n_gpr") else f"RDE {metrics_sub['rde_pct_mean']:.4f}%")
+            summary += (f" | {gamma_part}"
                         f" MAPE {metrics_sub['mape_pct_mean']:.2f}%"
                         f" |dR80| p95 {metrics_sub['abs_dr80_p95_mm']:.2f} mm"
                         + (" [full V]" if boundary else " [subsample]"))

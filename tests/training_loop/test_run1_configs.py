@@ -17,7 +17,6 @@ from src.evaluation.cli import load_yaml_config
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "scripts" / "training"
 TOPK = CONFIG_DIR / "config_al_run1_topk.yaml"
 RANDOM = CONFIG_DIR / "config_al_run1_random.yaml"
-POOL_SIZE = 35519
 
 
 def _load(path: Path) -> ALTrainingLoopConfig:
@@ -39,7 +38,11 @@ def test_the_agreed_design(path):
     assert cfg.n_cycles == 4 and cfg.epochs_per_cycle == 25
     assert cfg.stopping.name == "fixed_epochs"                     # no early stopping: equal budget per cycle
     assert cfg.candidates.name == "whole_pool"                     # the pool shrinks only by what was picked
-    assert cfg.strategy.batch(POOL_SIZE) == 5328                   # 15 percent of the pool at cycle 1
+    assert cfg.strategy.batch_fraction == 0.15 and cfg.strategy.batch_size is None
+    assert cfg.strategy.batch(20000) == 3000                       # 15 percent of the pool at cycle 1
+    assert cfg.validation.eval_every_n_epochs == 1                 # RDE every epoch
+    assert cfg.validation.gamma_on_cadence is False                # gamma at the end of each cycle only
+    assert cfg.source("pool").ids_csv.endswith("_train_peak_inside_crop_ids.csv")   # no beamlet without a score
     assert cfg.sampler.new_data_share == 0                         # plain shuffle of base plus acquired
     assert cfg.sampler.max_new_repeats_per_epoch is None
     assert cfg.training_overrides == {"batch_size": 56}

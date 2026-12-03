@@ -108,7 +108,11 @@ class ValidationConfig:
     max_records: Optional[int] = None
     """Cap on the validation set (a seeded draw). Smoke tests only."""
     eval_every_n_epochs: int = 1
-    """Full metric set on the subsample every this many cumulative epochs."""
+    """Metric set on the subsample every this many cumulative epochs."""
+    gamma_on_cadence: bool = False
+    """``False``: the cadence logs MAPE, RDE and dR80 only, and gamma is computed once
+    per cycle, at its end, on the whole validation set. ``True``: gamma is part of
+    the cadence as well (slow: about a quarter of a second per record)."""
 
 
 @dataclass
@@ -168,6 +172,10 @@ class ALTrainingLoopConfig:
             raise ValueError("n_cycles must be >= 0 and epochs_per_cycle positive")
         if self.learning_rate <= 0:
             raise ValueError(f"learning_rate must be positive, got {self.learning_rate}")
+        monitor = str(getattr(self.stopping, "params", {}).get("monitor", ""))
+        if monitor.startswith("metrics_subsample.gpr") and not self.validation.gamma_on_cadence:
+            raise ValueError(f"stopping.params.monitor {monitor!r} needs gamma on the cadence; set "
+                             "validation.gamma_on_cadence: true or monitor a value that does not")
         reserved = sorted(set(self.training_overrides) & set(RESERVED_TRAINING_KEYS))
         if reserved:
             raise ValueError(f"`training_overrides` may not set {reserved}: the loop derives them "

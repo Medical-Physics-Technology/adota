@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import h5py
+import numpy as np
 import pandas as pd
 import pytest
 import torch
@@ -87,6 +88,15 @@ def make_config(tmp_path: Path, **overrides) -> ALTrainingLoopConfig:
 
 
 # ── Configuration ───────────────────────────────────────────────────────────
+
+
+def test_gamma_is_off_the_cadence_unless_asked_for():
+    assert ALTrainingLoopConfig().validation.gamma_on_cadence is False
+    gpr_rule = {"name": "patience", "params": {"monitor": "metrics_subsample.gpr_mean", "mode": "max"}}
+    with pytest.raises(ValueError, match="needs gamma on the cadence"):
+        ALTrainingLoopConfig.from_dict({"stopping": gpr_rule})
+    cfg = ALTrainingLoopConfig.from_dict({"stopping": gpr_rule, "validation": {"gamma_on_cadence": True}})
+    assert cfg.validation.gamma_on_cadence
 
 
 def test_config_rejects_unknown_keys_and_ambiguous_batch():
@@ -356,6 +366,14 @@ def test_a_stopping_rule_ends_the_cycle_early(tmp_path):
     assert cycles[0]["metrics_full"]["n"] == 4.0          # the whole validation set, at the stop
     rows = _rows(run_dir)
     assert [r.get("evaluation_only", False) for r in rows] == [False, False, True]
+    # Gamma is not part of the per-epoch metrics: RDE is logged, gamma only at the cycle's end.
+    for row in rows[:2]:
+        assert row["metrics_subsample"]["n_gpr"] == 0.0 and row["metrics_subsample"]["n"] == 2.0
+        assert np.isfinite(row["metrics_subsample"]["rde_pct_mean"]) and row["metrics_full"] is None
+    names = sorted(p.name for p in (run_dir / "validation").iterdir())
+    assert [n for n in names if "subsample" in n] == ["cycle_01_epoch_0000_subsample_no_gamma.csv",
+                                                      "cycle_01_epoch_0001_subsample_no_gamma.csv"]
+    assert [n for n in names if "full_gamma" in n] == [f"cycle_01_full_gamma_{rows[-1]['gamma_label']}.csv"]
     assert rows[-1]["stopped_early"] and rows[-1]["cycle_boundary"]
     assert rows[-1]["val_loss"] == pytest.approx(rows[-2]["val_loss"], nan_ok=True)
     assert rows[-1]["lr"] == rows[-2]["lr"]

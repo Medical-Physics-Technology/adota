@@ -416,7 +416,8 @@ def run_loop(cfg: ALTrainingLoopConfig, run_dir: Path) -> List[Dict[str, Any]]:
         checkpoint_dir = run_dir / "checkpoints" / f"cycle_{cycle:02d}"
         spec = CycleSpec(cycle=cycle, strategy=strategy, n_train=n_base + n_acquired,
                          epochs=cfg.epochs_per_cycle, cumulative_epoch_start=cumulative,
-                         eval_every=cfg.validation.eval_every_n_epochs)
+                         eval_every=cfg.validation.eval_every_n_epochs,
+                         cadence_gamma=cfg.validation.gamma_on_cadence)
         result = finished_in_log(run_dir, cycle, checkpoint_dir)
         if result is not None:
             restore_train_state(state, Path(result["checkpoint"]))

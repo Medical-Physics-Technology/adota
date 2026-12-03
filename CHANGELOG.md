@@ -49,6 +49,17 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
   provider and stopping rule are registered by name (`CANDIDATE_SOURCES`, `SCORERS`,
   `LABEL_PROVIDERS`, `STOPPING_RULES`); strategies stay in
   `src.active_learning.retrospective.sampling`.
+- **`scripts/training/al_peak_inside_crop_ids.py`** and
+  `src.active_learning.training_loop.eligibility`: the ids of a source's records whose analytic
+  Bragg peak lies inside the crop, written once and named as `pool.ids_csv`, so no arm can draw a
+  beamlet that has no difficulty score.
+- **Gamma is optional in the per-record metrics.** `record_metrics` and `evaluate_metrics` in
+  `src.active_learning.retrospective.validation` take `with_gamma` (default `True`, unchanged);
+  with `False` gamma is not computed and `gpr` is NaN, every other value identical. `CycleSpec`
+  gains `cadence_gamma` (default `True`, unchanged). The training loop sets it from the new
+  config key `validation.gamma_on_cadence`, default `false`: RDE, MAPE and dR80 on the cadence,
+  gamma once per cycle at its end on the whole validation set. Those cadence files are named
+  `..._subsample_no_gamma.csv`.
 - **`StopCycle`** in `src.active_learning.retrospective.trainer`: raised from an `on_epoch`
   callback, it ends a cycle of `train_cycle` cleanly at that epoch (the whole validation set
   is evaluated and logged, the summary carries `stopped_early`). The summary of every

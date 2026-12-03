@@ -94,31 +94,28 @@ def evaluate_loss(model: torch.nn.Module, loader: DataLoader, *, device: torch.d
 
 
 def record_metrics(y_np: np.ndarray, p_np: np.ndarray, settings: MetricSettings,
-                   backend_options: Optional[Dict] = None, sample_id: str = "") -> Dict[str, float]:
+                   backend_options: Optional[Dict] = None, sample_id: str = "",
+                   with_gamma: bool = True) -> Dict[str, float]:
     """Gamma pass rate, MAPE, RDE and dR80 of one prediction ``p_np`` against its
     ground truth ``y_np``, both de-normalised and on the model grid.
 
     The one definition of the per-record errors: :func:`evaluate_metrics` calls it
     per sample, and any other dose engine on the same grid (a pencil beam, a saved
     prediction) is scored through it so its errors are comparable.
+
+    MAPE, RDE and dR80 do not depend on gamma. ``with_gamma=False`` skips the gamma
+    computation, by far the slowest part, and returns ``gpr`` as NaN; every other
+    value is identical to what ``with_gamma=True`` returns.
     """
     y_np, p_np = np.squeeze(y_np), np.squeeze(p_np)
     mask = p_np > 0.1 * float(np.max(p_np))
     mape = float(calculate_pure_mape(y_np[mask], p_np[mask])) if mask.any() else np.nan
     rde = float(calculate_relative_dose_error(p_np, y_np))
     peak = float(np.max(y_np))
-    try:
-        # As the prospective loop does it: the cutoff is a share of this
-        # record's own peak dose, and the torch backend runs on ``device``.
-        _, rates = gamma_index(
-            y_np.copy(), p_np.copy(), {"y_max": peak, "y_min": 0.0},
-            dict(settings.gamma_params), tuple(settings.resolution_mm),
-            cutoff=settings.gamma_cutoff_percent, backend=settings.gamma_backend,
-            backend_options=backend_options)
-        gpr = float(rates[0])
-    except Exception as exc:  # one bad beamlet must not end the evaluation
-        logger.warning("gamma failed for %s: %s", sample_id, exc)
+    if not with_gamma:
         gpr = np.nan
+    else:
+        gpr = _gamma_pass_rate(y_np, p_np, peak, settings, backend_options, sample_id)
     gt_range = compute_range_metrics(_idd(y_np), MODEL_DZ_MM)
     pred_range = compute_range_metrics(_idd(p_np), MODEL_DZ_MM)
     return {"gpr": gpr, "mape_pct": mape, "rde_pct": rde,
@@ -127,15 +124,34 @@ def record_metrics(y_np: np.ndarray, p_np: np.ndarray, settings: MetricSettings,
             "peak_dose_gt": peak}
 
 
+def _gamma_pass_rate(y_np: np.ndarray, p_np: np.ndarray, peak: float, settings: MetricSettings,
+                     backend_options: Optional[Dict], sample_id: str) -> float:
+    """The gamma pass rate of one record; NaN, with a warning, when gamma fails."""
+    try:
+        # As the prospective loop does it: the cutoff is a share of this
+        # record's own peak dose, and the torch backend runs on ``device``.
+        _, rates = gamma_index(
+            y_np.copy(), p_np.copy(), {"y_max": peak, "y_min": 0.0},
+            dict(settings.gamma_params), tuple(settings.resolution_mm),
+            cutoff=settings.gamma_cutoff_percent, backend=settings.gamma_backend,
+            backend_options=backend_options)
+        return float(rates[0])
+    except Exception as exc:  # one bad beamlet must not end the evaluation
+        logger.warning("gamma failed for %s: %s", sample_id, exc)
+        return float("nan")
+
+
 @torch.no_grad()
 def evaluate_metrics(model: torch.nn.Module, loader: DataLoader, sample_ids: Sequence[str], *,
                      device: torch.device, settings: MetricSettings,
-                     desc: str = "metrics") -> pd.DataFrame:
+                     desc: str = "metrics", with_gamma: bool = True) -> pd.DataFrame:
     """Per-sample gamma pass rate, MAPE, RDE and dR80 over ``loader``.
 
     ``loader`` must iterate in the order of ``sample_ids`` (``shuffle=False``).
     Gamma runs on the tensors' own device through the torch backend, so the
-    whole validation set is affordable at a cycle boundary.
+    whole validation set is affordable at a cycle boundary. ``with_gamma=False``
+    leaves gamma out (``gpr`` is NaN in every row) and costs a forward pass plus
+    the cheap metrics, which is what makes RDE affordable every epoch.
     """
     model.eval()
     scale = settings.scale
@@ -159,9 +175,10 @@ def evaluate_metrics(model: torch.nn.Module, loader: DataLoader, sample_ids: Seq
                 "energy_mev": float(denormalize_energy(float(energy[b].item()), scale)),
                 "loss_mse": float(loss_mse_fn(pb, yb).item()),
                 "loss_ps": float(loss_ps_fn(pb, yb).item()),
-                **record_metrics(y_np, p_np, settings, backend_options, sample_id=sample_id),
+                **record_metrics(y_np, p_np, settings, backend_options, sample_id=sample_id,
+                                 with_gamma=with_gamma),
             })
-            if flat % heartbeat == 0 or flat == len(sample_ids):
+            if with_gamma and (flat % heartbeat == 0 or flat == len(sample_ids)):
                 finite = [r["gpr"] for r in rows if np.isfinite(r["gpr"])]
                 logger.info("[%s] %d/%d  running GPR %.4f  %.0fs", desc, flat, len(sample_ids),
                             float(np.mean(finite)) if finite else float("nan"),

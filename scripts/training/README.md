@@ -70,12 +70,14 @@ enforces.
 | | `config_al_run1_topk.yaml` | `config_al_run1_random.yaml` |
 |---|---|---|
 | Starting model | `models/ADoTA_EXP0019_final_attndrop0/best_model.pth` | same |
-| Acquired per cycle | the 5,328 highest difficulty scores left in the pool (15% of 35,519) | 5,328 drawn uniformly from what is left in the pool |
-| Cycles | 4, so 21,312 beamlets (60% of the pool) by the end | same |
+| Pool | the beamlets of the pool's train split with the analytic Bragg peak inside the crop (`pool.ids_csv`, see below) | same |
+| Acquired per cycle | 15% of the pool: the highest difficulty scores left in it | 15% of the pool: drawn uniformly from what is left in it |
+| Cycles | 4, so 60% of the pool by the end | same |
 | Epochs per cycle | fixed 25, no early stopping | same |
 | Training records | v3 (61,355) plus everything acquired, plain shuffle, batch 56 | same |
 | Learning rate | 3e-5, constant, fresh optimizer | same |
-| Metrics | validation loss every epoch; RDE, MAPE and gamma 2%/2mm on a 2,000-record subsample every 5 epochs and on the whole validation set at the end of each cycle | same |
+| Metrics every epoch | validation loss on the whole validation set; RDE, MAPE and dR80 on a fixed 2,000-record subsample (no gamma) | same |
+| Metrics at the end of each cycle | gamma 2%/2mm (10% cutoff), RDE, MAPE and dR80 on the whole validation set, one row per beamlet saved | same |
 
 ```bash
 uv run python scripts/training/al_training_loop.py \
@@ -83,6 +85,22 @@ uv run python scripts/training/al_training_loop.py \
 uv run python scripts/training/al_training_loop.py \
     --config scripts/training/config_al_run1_random.yaml --seed 1234 --device-index 1
 ```
+
+**The pool leaves out beamlets without a score.** A beamlet whose analytic Bragg peak lies
+outside the crop has no difficulty score, so top-k could never pick it while random could, and
+the two arms would draw from different populations. Such beamlets are taken out of the pool
+for both arms. The list of eligible ids is written once, from every record of the train split:
+
+```bash
+uv run python scripts/training/al_peak_inside_crop_ids.py \
+    --config scripts/training/config_al_run1_topk.yaml --source pool \
+    --out /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train_peak_inside_crop_ids.csv
+```
+
+It scores the whole split (CPU only; scores already in the cache are reused), refuses to write
+a list if any record failed in the scoring path, and writes the counts to a `.json` beside the
+CSV. Both configs name the file as `pool.ids_csv`, so a run cannot start before it exists. The
+v3 records the starting model was trained on are kept as they are.
 
 Several seeds per arm are run with `--seed`. The difficulty score is frozen, so every seed of
 the top-k arm acquires the same beamlets and its seeds measure training noise only; a seed of
@@ -179,9 +197,10 @@ Each block has the same four keys.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `validation.subsample_size` | `2000` | Size of the fixed subsample that gets the full metric set (gamma pass rate, MAPE, RDE, dR80) during a cycle. The validation loss is computed on the whole set every epoch, and the full metric set on the whole set at the end of every cycle. |
+| `validation.subsample_size` | `2000` | Size of the fixed subsample that gets the cadence metric set during a cycle (MAPE, RDE, dR80; the gamma pass rate too with `gamma_on_cadence: true`). The validation loss is computed on the whole set every epoch, and the full metric set on the whole set at the end of every cycle. |
 | `validation.subsample_seed` | `20261127` | Seed of that draw; the same for every arm, so arms are compared on the same records. |
 | `validation.eval_every_n_epochs` | `1` | The subsample metrics are computed every this many cumulative epochs. |
+| `validation.gamma_on_cadence` | `false` | `false`: the subsample metrics are MAPE, RDE and dR80 only (`gpr` is NaN in those rows and in `cycle_XX_epoch_YYYY_subsample_no_gamma.csv`), and gamma is computed once per cycle, at its end, on the whole validation set. `true`: gamma is part of the subsample metrics too, at about a quarter of a second per record. A stopping rule that monitors `metrics_subsample.gpr_*` needs `true`; the config refuses the combination otherwise. |
 | `validation.max_records` | `null` | Cap on the validation set. Smoke tests only. |
 
 ### 4.5 `candidates`: which records a cycle may choose from

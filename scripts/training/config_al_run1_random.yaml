@@ -5,7 +5,8 @@
 #
 # The same file as config_al_run1_topk.yaml except `scorer` and `strategy.name`
 # (tests/training_loop/test_run1_configs.py enforces it): every cycle acquires a uniform
-# random 15 percent of the pool (5,328 of 35,519 beamlets) from what is left in it. A seed
+# random 15 percent of the pool from what is left in it. The pool is the beamlets of the
+# train split with the analytic Bragg peak inside the crop. A seed
 # changes both the selection and the training here. Design notes are in the top-k file.
 
 experiment: al_run1
@@ -37,15 +38,19 @@ pool:                                # what the strategy acquires from
   name: pool
   h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train.h5
   expected_split: train
+  # Only beamlets with the analytic Bragg peak inside the crop: the others have no difficulty
+  # score, so top-k could never pick them while random could. Written once by
+  # scripts/training/al_peak_inside_crop_ids.py; the same file for both arms.
+  ids_csv: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train_peak_inside_crop_ids.csv
 validation_source:                   # never trained on; other patients than the pool
   name: pool_val
   h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation.h5
   expected_split: validation
 validation:
-  subsample_size: 2000               # fixed subsample that gets the full metric set on the cadence
+  subsample_size: 2000               # fixed subsample that gets RDE, MAPE and dR80 on the cadence
   subsample_seed: 20261127
-  eval_every_n_epochs: 5             # RDE, MAPE and gamma on the subsample every 5 epochs;
-                                     # the validation loss is logged every epoch regardless
+  eval_every_n_epochs: 1             # every epoch, next to the validation loss
+  gamma_on_cadence: false            # gamma only at the end of each cycle, on the whole validation set
   max_records: null
 
 # --- Acquisition --------------------------------------------------------------
@@ -57,7 +62,7 @@ scorer:
   params: {}
 strategy:
   name: random
-  batch_fraction: 0.15               # k = 15 percent of the pool at cycle 1 = 5,328, every cycle
+  batch_fraction: 0.15               # k = 15 percent of the pool at cycle 1, the same count every cycle
   batch_size: null
   params: {}
 labels:

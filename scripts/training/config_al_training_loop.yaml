@@ -37,6 +37,8 @@ validation:
   subsample_size: 2000               # fixed subsample that gets the full metric set on the cadence
   subsample_seed: 20261127
   eval_every_n_epochs: 1             # metric set on the subsample every this many epochs
+  gamma_on_cadence: false            # false: RDE, MAPE and dR80 on the cadence, gamma once per cycle at
+                                     # its end on the whole validation set; true: gamma on the cadence too
   max_records: null                  # smoke tests only
 
 # --- Acquisition: candidates -> scores -> strategy -> labels -----------------

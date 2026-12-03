@@ -4,8 +4,8 @@
 #       --config scripts/training/config_al_run1_topk.yaml --seed 1234 --device-index 0
 #
 # Design (agreed 2026-12-03): start from the EXP-0019 model; every cycle acquire 15 percent
-# of the pool (5,328 of 35,519 beamlets), here the highest difficulty scores of what is left
-# in the pool; train a fixed 25 epochs on the v3 training records plus everything acquired so
+# of the pool, here the highest difficulty scores of what is left in it. The pool is the
+# beamlets of the pool's train split with the analytic Bragg peak inside the crop; train a fixed 25 epochs on the v3 training records plus everything acquired so
 # far, in one plain shuffle; 4 cycles (60 percent of the pool by the end). The control arm is
 # config_al_run1_random.yaml: the same file except `scorer` and `strategy.name`, which
 # tests/training_loop/test_run1_configs.py enforces. Several seeds per arm are run with --seed.
@@ -41,15 +41,19 @@ pool:                                # what the strategy acquires from
   name: pool
   h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train.h5
   expected_split: train
+  # Only beamlets with the analytic Bragg peak inside the crop: the others have no difficulty
+  # score, so top-k could never pick them while random could. Written once by
+  # scripts/training/al_peak_inside_crop_ids.py; the same file for both arms.
+  ids_csv: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train_peak_inside_crop_ids.csv
 validation_source:                   # never trained on; other patients than the pool
   name: pool_val
   h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation.h5
   expected_split: validation
 validation:
-  subsample_size: 2000               # fixed subsample that gets the full metric set on the cadence
+  subsample_size: 2000               # fixed subsample that gets RDE, MAPE and dR80 on the cadence
   subsample_seed: 20261127
-  eval_every_n_epochs: 5             # RDE, MAPE and gamma on the subsample every 5 epochs;
-                                     # the validation loss is logged every epoch regardless
+  eval_every_n_epochs: 1             # every epoch, next to the validation loss
+  gamma_on_cadence: false            # gamma only at the end of each cycle, on the whole validation set
   max_records: null
 
 # --- Acquisition --------------------------------------------------------------
@@ -64,7 +68,7 @@ scorer:
     cache_csv: /scratch/mstryja/adota_runs/paper2/al_training_loop/score_cache/pool_train_difficulty_v2.csv
 strategy:
   name: score_topk
-  batch_fraction: 0.15               # k = 15 percent of the pool at cycle 1 = 5,328, every cycle
+  batch_fraction: 0.15               # k = 15 percent of the pool at cycle 1, the same count every cycle
   batch_size: null
   params: {}
 labels:
