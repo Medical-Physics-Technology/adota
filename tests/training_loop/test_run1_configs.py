@@ -42,7 +42,9 @@ def test_the_agreed_design(path):
     assert cfg.strategy.batch(20000) == 3000                       # 15 percent of the pool at cycle 1
     assert cfg.validation.eval_every_n_epochs == 1                 # RDE every epoch
     assert cfg.validation.gamma_on_cadence is False                # gamma at the end of each cycle only
-    assert cfg.source("pool").ids_csv.endswith("_train_peak_inside_crop_ids.csv")   # no beamlet without a score
+    # No beamlet with the analytic peak outside the crop, in the pool or in the validation set.
+    assert cfg.source("pool").ids_csv.endswith("_train_peak_inside_crop_ids.csv")
+    assert cfg.source("validation_source").ids_csv.endswith("_validation_peak_inside_crop_ids.csv")
     assert cfg.sampler.new_data_share == 0                         # plain shuffle of base plus acquired
     assert cfg.sampler.max_new_repeats_per_epoch is None
     assert cfg.training_overrides == {"batch_size": 56}

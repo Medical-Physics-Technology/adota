@@ -71,6 +71,7 @@ enforces.
 |---|---|---|
 | Starting model | `models/ADoTA_EXP0019_final_attndrop0/best_model.pth` | same |
 | Pool | the beamlets of the pool's train split with the analytic Bragg peak inside the crop (`pool.ids_csv`, see below) | same |
+| Validation set | the beamlets of the pool's validation split with the analytic Bragg peak inside the crop (`validation_source.ids_csv`) | same |
 | Acquired per cycle | 15% of the pool: the highest difficulty scores left in it | 15% of the pool: drawn uniformly from what is left in it |
 | Cycles | 4, so 60% of the pool by the end | same |
 | Epochs per cycle | fixed 25, no early stopping | same |
@@ -100,7 +101,15 @@ uv run python scripts/training/al_peak_inside_crop_ids.py \
 It scores the whole split (CPU only; scores already in the cache are reused), refuses to write
 a list if any record failed in the scoring path, and writes the counts to a `.json` beside the
 CSV. Both configs name the file as `pool.ids_csv`, so a run cannot start before it exists. The
-v3 records the starting model was trained on are kept as they are.
+validation set follows the same rule, with its own list:
+
+```bash
+uv run python scripts/training/al_peak_inside_crop_ids.py \
+    --config scripts/training/config_al_run1_topk.yaml --source validation_source \
+    --out /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation_peak_inside_crop_ids.csv
+```
+
+The v3 records the starting model was trained on are kept as they are.
 
 Several seeds per arm are run with `--seed`. The difficulty score is frozen, so every seed of
 the top-k arm acquires the same beamlets and its seeds measure training noise only; a seed of

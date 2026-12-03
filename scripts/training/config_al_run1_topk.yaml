@@ -49,6 +49,8 @@ validation_source:                   # never trained on; other patients than the
   name: pool_val
   h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation.h5
   expected_split: validation
+  # The same rule as the pool: only beamlets with the analytic Bragg peak inside the crop.
+  ids_csv: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation_peak_inside_crop_ids.csv
 validation:
   subsample_size: 2000               # fixed subsample that gets RDE, MAPE and dR80 on the cadence
   subsample_seed: 20261127
