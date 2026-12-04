@@ -111,6 +111,19 @@ uv run python scripts/training/al_peak_inside_crop_ids.py \
 
 The v3 records the starting model was trained on are kept as they are.
 
+**A pilot at reduced scale.** `al_subsample_ids.py` draws a seeded uniform share of an ids
+file, so the same two configs can be run on, for example, 30% of the v3 records and 30% of the
+pool by overriding `base.ids_csv` and `pool.ids_csv`. The draw depends on the seed and on what
+is drawn (`--stream base` or `pool`); both arms of a seed read the same two files, so each
+seed is a paired comparison on identical data, and top-k acquires different beamlets from
+seed to seed.
+
+```bash
+uv run python scripts/training/al_subsample_ids.py --fraction 0.3 --seed 1234 --stream pool \
+    --ids-csv /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train_peak_inside_crop_ids.csv \
+    --out /scratch/mstryja/adota_runs/paper2/al_training_loop/pilot30/ids/pool_seed1234.csv
+```
+
 Several seeds per arm are run with `--seed`. The difficulty score is frozen, so every seed of
 the top-k arm acquires the same beamlets and its seeds measure training noise only; a seed of
 the random arm changes the selection as well. The values in

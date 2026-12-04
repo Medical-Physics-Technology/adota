@@ -53,6 +53,9 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
   `src.active_learning.training_loop.eligibility`: the ids of a source's records whose analytic
   Bragg peak lies inside the crop, written once and named as `pool.ids_csv`, so no arm can draw a
   beamlet that has no difficulty score.
+- **`scripts/training/al_subsample_ids.py`** and
+  `src.active_learning.training_loop.subsample`: a seeded uniform share of an ids file, for
+  running the loop at reduced scale through `base.ids_csv` and `pool.ids_csv`.
 - **Gamma is optional in the per-record metrics.** `record_metrics` and `evaluate_metrics` in
   `src.active_learning.retrospective.validation` take `with_gamma` (default `True`, unchanged);
   with `False` gamma is not computed and `gpr` is NaN, every other value identical. `CycleSpec`
