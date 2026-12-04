@@ -87,6 +87,27 @@ def test_a_range_shift_shows_up_in_dr80_and_a_plateau_is_undefined():
     assert summary["dr80_defined_fraction"] == 0.5 and summary["n_dr80"] == 1.0
 
 
+def test_without_gamma_the_other_metrics_are_unchanged_and_gamma_never_runs(monkeypatch):
+    """RDE, MAPE and dR80 do not depend on gamma: leaving gamma out changes nothing else."""
+    truth, shifted = bragg(20.0), bragg(22.0)
+    loader = make_loader([truth, truth], [shifted, truth * 1.01])
+    kwargs = dict(device=torch.device("cpu"), settings=settings())
+    with_gamma = evaluate_metrics(FluxEcho(), loader, ["a", "b"], **kwargs)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("gamma was computed although with_gamma=False")
+
+    monkeypatch.setattr("src.active_learning.retrospective.validation.gamma_index", must_not_run)
+    without = evaluate_metrics(FluxEcho(), loader, ["a", "b"], with_gamma=False, **kwargs)
+    assert with_gamma["gpr"].notna().all() and without["gpr"].isna().all()
+    same = [c for c in with_gamma.columns if c != "gpr"]
+    assert list(without.columns) == list(with_gamma.columns)
+    assert without[same].equals(with_gamma[same])                  # bit-identical, not approximately
+    summary = summarise_metrics(without)
+    assert summary["n_gpr"] == 0.0 and np.isnan(summary["gpr_mean"])
+    assert summary["rde_pct_mean"] == summarise_metrics(with_gamma)["rde_pct_mean"]
+
+
 def test_evaluate_loss_weights_the_two_components():
     truth = bragg(20.0)
     loader = make_loader([truth, truth, truth], [truth, bragg(21.0), truth])

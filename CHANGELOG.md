@@ -36,6 +36,44 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
 
 ### Added
 
+- **`scripts/training/al_training_loop.py`**: the active-learning training loop. One arm
+  starts from a trained model and, every cycle, draws candidates from a labelled pool,
+  scores them, lets a strategy pick `k`, reveals their labels and trains on the base records
+  plus everything acquired, with a fixed share of each batch drawn from acquired records.
+  Config `scripts/training/config_al_training_loop.yaml`; guide, parameter reference and
+  the sampling math in `scripts/training/README.md`. The first experiment's two arms are
+  `config_al_run1_topk.yaml` and `config_al_run1_random.yaml` (15% of the pool per cycle,
+  4 cycles of a fixed 25 epochs, plain shuffle of base plus acquired). Library:
+  `src.active_learning.training_loop` (`interfaces`, `config`, `sources`, `candidates`,
+  `scoring`, `labelling`, `stopping`, `ledger`, `run_state`, `loop`). The candidate source, scorer, label
+  provider and stopping rule are registered by name (`CANDIDATE_SOURCES`, `SCORERS`,
+  `LABEL_PROVIDERS`, `STOPPING_RULES`); strategies stay in
+  `src.active_learning.retrospective.sampling`.
+- **`scripts/training/al_peak_inside_crop_ids.py`** and
+  `src.active_learning.training_loop.eligibility`: the ids of a source's records whose analytic
+  Bragg peak lies inside the crop, written once and named as `pool.ids_csv`, so no arm can draw a
+  beamlet that has no difficulty score.
+- **`scripts/active_learning/score_per_model.py`** (EXP-0025): the difficulty score against
+  each model's error, an add-on to a finished engine-drivers run. Per model (the five fit
+  models, the evaluated ADoTA model and the pencil beam), the Spearman correlation of the
+  averaged score and of the model's own score with GPR 2%/2mm failure, MAPE and RDE, pooled
+  and per site; median GPR and MAPE per score decile; two figures. Config
+  `config_score_per_model.yaml`, guide `scripts/docs/score_per_model.md`. Library:
+  `src.engine_drivers.score_per_model`; figure `src.figures.score_per_model`.
+- **`scripts/training/al_subsample_ids.py`** and
+  `src.active_learning.training_loop.subsample`: a seeded uniform share of an ids file, for
+  running the loop at reduced scale through `base.ids_csv` and `pool.ids_csv`.
+- **Gamma is optional in the per-record metrics.** `record_metrics` and `evaluate_metrics` in
+  `src.active_learning.retrospective.validation` take `with_gamma` (default `True`, unchanged);
+  with `False` gamma is not computed and `gpr` is NaN, every other value identical. `CycleSpec`
+  gains `cadence_gamma` (default `True`, unchanged). The training loop sets it from the new
+  config key `validation.gamma_on_cadence`, default `false`: RDE, MAPE and dR80 on the cadence,
+  gamma once per cycle at its end on the whole validation set. Those cadence files are named
+  `..._subsample_no_gamma.csv`.
+- **`StopCycle`** in `src.active_learning.retrospective.trainer`: raised from an `on_epoch`
+  callback, it ends a cycle of `train_cycle` cleanly at that epoch (the whole validation set
+  is evaluated and logged, the summary carries `stopped_early`). The summary of every
+  `train_cycle` call gains the key `stopped_early`; callers that never raise it are unchanged.
 - **`scripts/active_learning/engine_error_drivers.py`**: what drives the dose error of ADoTA
   and the pencil beam (EXP-0023). Stages `pba`, `adota`, `score`, `panels`, `analyse`,
   `ct_vs_error`, `dataset_overview`, `voxel_hu_error`, `voxel_decomposition`, `score_table`;

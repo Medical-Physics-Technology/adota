@@ -1,0 +1,38 @@
+# How well does the difficulty score track each model's error, model by model? (EXP-0023 add-on)
+#   uv run python scripts/active_learning/score_per_model.py --config scripts/active_learning/config_score_per_model.yaml
+# CPU only, under a minute. Stages: tables (correlations, deciles, checks, summary), figures.
+# Everything is written to <run_dir>/analysis/score_per_model/. A hand-written reading.md in that
+# folder is copied into the summary and never touched.
+
+run_dir: /scratch/mstryja/adota_runs/paper2/engine_drivers/engine_error_drivers_20261125_153857
+
+# Inside run_dir (relative paths resolve against it).
+score_table: analysis/score_table/beamlet_score_and_errors.csv
+reference_correlation: analysis/score_correlation.csv    # reproduced for adota and pba (check c)
+reference_deciles: analysis/score_deciles.csv            # reproduced for adota and pba (check d)
+
+# The five models the score was fitted on: their errors on the pool test split, their own ridge
+# fits (EXP-0022) and the features the fits are applied to.
+members_dir: /scratch/mstryja/adota_runs/exp0014/independence/infer/ensemble_agreement_20261103_130852/members
+member_fits: /scratch/mstryja/adota_runs/paper2/diagnostics/difficulty_explain_pool_20261125_132729/member_fits.json
+features_csv: /scratch/mstryja/adota_runs/exp0014/independence/features_pool/features_analytic.csv
+scorer: src/acquisition/data/analytic_scorer_v2_exp0014.json   # deployed score v2: the percentile grids
+
+# Model name in the tables -> label of its error file (<label>_errors.csv) and of its fit.
+members:
+  C0: C0_transformer_021
+  C1: C1_transformer_016
+  X0: X0_mlstm_004
+  U0: U0_none_029
+  T012: T012_transformer_012
+
+# Statistics: the same resampling as the EXP-0023 analysis, so its numbers are reproduced exactly.
+n_boot: 500
+seed: 20261125
+threads: 8
+
+# The population the checks expect: scored test beamlets and their patients.
+expected_beamlets: 7449
+expected_patients: 130
+
+formats: [png, pdf]

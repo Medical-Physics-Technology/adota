@@ -1,0 +1,103 @@
+# First active-learning experiment, arm 2 of 2: the random control.
+#
+#   uv run python scripts/training/al_training_loop.py \
+#       --config scripts/training/config_al_run1_random.yaml --seed 1234 --device-index 1
+#
+# The same file as config_al_run1_topk.yaml except `scorer` and `strategy.name`
+# (tests/training_loop/test_run1_configs.py enforces it): every cycle acquires a uniform
+# random 15 percent of the pool from what is left in it. The pool is the beamlets of the
+# train split with the analytic Bragg peak inside the crop. A seed
+# changes both the selection and the training here. Design notes are in the top-k file.
+
+experiment: al_run1
+runs_dir: /scratch/mstryja/adota_runs/paper2/al_training_loop
+seed: 1234                           # overridden per run with --seed
+device_index: 0                      # overridden per run with --device-index
+
+n_cycles: 4                          # 4 x 15 percent = 60 percent of the pool
+epochs_per_cycle: 25                 # fixed, so every cycle and both arms get the same budget
+checkpoint_every_n_epochs: 5         # periodic snapshots; last.pth and best.pth are always written
+evaluate_initial: true               # cycle 0: the starting model on the validation set
+smoke: false
+
+# --- The starting model -------------------------------------------------------
+# models/ADoTA_EXP0019_final_attndrop0/best_model.pth is the exported state_dict of
+# final_attndrop0/checkpoints/last.pth (see its provenance.json). The training YAML of that
+# run supplies the model, loss and loader settings.
+init:
+  checkpoint: /home/mstryja/projects/adota/models/ADoTA_EXP0019_final_attndrop0/best_model.pth
+  training_config: /scratch/mstryja/adota_runs/model_hpo/model_hpo_20261022_000814/final_attndrop0/config.yaml
+  restore_optimizer: false           # weights only, fresh optimizer
+
+# --- Record sources -----------------------------------------------------------
+base:                                # what the starting model was trained on; kept in every cycle
+  name: v3
+  h5_path: /scratch/mstryja/DoTA_dataset_v3/trainset_pelvis_initial_test_one_ct_downsampled_v3_all_SingleGaussian.h5
+  ids_csv: /scratch/mstryja/adota_runs/model_hpo/model_hpo_20261022_000814/ids/final_train.csv
+pool:                                # what the strategy acquires from
+  name: pool
+  h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train.h5
+  expected_split: train
+  # Only beamlets with the analytic Bragg peak inside the crop: the others have no difficulty
+  # score, so top-k could never pick them while random could. Written once by
+  # scripts/training/al_peak_inside_crop_ids.py; the same file for both arms.
+  ids_csv: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_train_peak_inside_crop_ids.csv
+validation_source:                   # never trained on; other patients than the pool
+  name: pool_val
+  h5_path: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation.h5
+  expected_split: validation
+  # The same rule as the pool: only beamlets with the analytic Bragg peak inside the crop.
+  ids_csv: /scratch/mstryja/adota_pool/exports/v1_apollo_1e6_validation_peak_inside_crop_ids.csv
+validation:
+  subsample_size: 2000               # fixed subsample that gets RDE, MAPE and dR80 on the cadence
+  subsample_seed: 20261127
+  eval_every_n_epochs: 1             # every epoch, next to the validation loss
+  gamma_on_cadence: false            # gamma only at the end of each cycle, on the whole validation set
+  max_records: null
+
+# --- Acquisition --------------------------------------------------------------
+candidates:
+  name: whole_pool                   # the draw is from everything left in the pool
+  params: {}
+scorer:
+  name: none                         # random needs no scores
+  params: {}
+strategy:
+  name: random
+  batch_fraction: 0.15               # k = 15 percent of the pool at cycle 1, the same count every cycle
+  batch_size: null
+  params: {}
+labels:
+  name: pool_reveal                  # the label is already stored in the pool file
+  params:
+    mc_index_glob: /scratch/mstryja/adota_pool/v1_apollo_1e6/index/batch_*.csv
+    default_mc_seconds: null
+
+# --- Training -----------------------------------------------------------------
+sampler:
+  new_data_share: 0                  # plain shuffle of v3 plus everything acquired
+  max_new_repeats_per_epoch: null
+stopping:
+  name: fixed_epochs
+  params: {}
+learning_rate: 3.0e-5                # 1e-4 with a fresh optimizer knocked the starting model off its
+                                     # optimum in the smoke (README, "Why 3e-5")
+lr_schedule: constant
+lr_min: 0.0
+warmup_epochs: 0
+training_overrides:
+  batch_size: 56                     # the training batch; also what the starting model was trained with
+
+# --- Validation metrics -------------------------------------------------------
+gamma_params:
+  dose_percent_threshold: 2
+  distance_mm_threshold: 2
+  interp_fraction: 10
+  max_gamma: 2
+  lower_percent_dose_cutoff: 10
+  random_subset: null
+  local_gamma: false
+  quiet: true
+gamma_resolution_mm: [2.0, 2.0, 2.0]
+gamma_cutoff_percent: 10.0
+gamma_backend: torch
