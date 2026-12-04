@@ -53,6 +53,13 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
   `src.active_learning.training_loop.eligibility`: the ids of a source's records whose analytic
   Bragg peak lies inside the crop, written once and named as `pool.ids_csv`, so no arm can draw a
   beamlet that has no difficulty score.
+- **`scripts/active_learning/score_per_model.py`** (EXP-0025): the difficulty score against
+  each model's error, an add-on to a finished engine-drivers run. Per model (the five fit
+  models, the evaluated ADoTA model and the pencil beam), the Spearman correlation of the
+  averaged score and of the model's own score with GPR 2%/2mm failure, MAPE and RDE, pooled
+  and per site; median GPR and MAPE per score decile; two figures. Config
+  `config_score_per_model.yaml`, guide `scripts/docs/score_per_model.md`. Library:
+  `src.engine_drivers.score_per_model`; figure `src.figures.score_per_model`.
 - **`scripts/training/al_subsample_ids.py`** and
   `src.active_learning.training_loop.subsample`: a seeded uniform share of an ids file, for
   running the loop at reduced scale through `base.ids_csv` and `pool.ids_csv`.
