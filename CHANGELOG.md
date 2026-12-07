@@ -36,6 +36,10 @@ Model behaviour is **unchanged**; the reference study's numbers are unchanged.
 
 ### Added
 
+- **`training_curves_figure` in `src.figures.al_curves` takes `log_y` and `val_reference`.**
+  `log_y=False` draws linear loss axes: a warm-started run moves within less than a decade,
+  where the log axis showed no tick labels. `val_reference=(value, label)` draws a dashed
+  line on the validation panel, e.g. the starting model's loss. Defaults keep the old figure.
 - **`scripts/training/al_training_loop.py`**: the active-learning training loop. One arm
   starts from a trained model and, every cycle, draws candidates from a labelled pool,
   scores them, lets a strategy pick `k`, reveals their labels and trains on the base records

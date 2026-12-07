@@ -72,13 +72,19 @@ def draw_cycle_rules(ax, boundaries: pd.DataFrame, label: bool = True,
 
 
 def training_curves_figure(curves: Dict[str, pd.DataFrame], boundaries: pd.DataFrame,
-                           figure_path: str, title: str = "Training curves") -> List[Path]:
+                           figure_path: str, title: str = "Training curves", log_y: bool = True,
+                           val_reference: Optional[Tuple[float, str]] = None) -> List[Path]:
     """F1: training and validation loss against the cumulative epoch.
 
     Args:
         curves: ``label -> frame`` with ``cumulative_epoch``, ``train_loss``, ``val_loss``.
         boundaries: ``cycle``, ``cumulative_epoch``, ``n_train`` at every cycle end.
         figure_path: Output stem; SVG, PDF and PNG are written beside each other.
+        log_y: Log loss axes (the default, for runs trained from scratch). A warm-started
+            run moves within less than a decade, where a log axis shows no tick labels;
+            pass ``False`` for linear axes then.
+        val_reference: ``(value, label)`` drawn as a dashed horizontal line on the
+            validation panel, e.g. the validation loss of the starting model.
     """
     fig, axes = plt.subplots(1, 2, figsize=(14, 5), dpi=300, constrained_layout=True)
     for index, (label, frame) in enumerate(curves.items()):
@@ -88,11 +94,15 @@ def training_curves_figure(curves: Dict[str, pd.DataFrame], boundaries: pd.DataF
     for ax, ylabel, panel in zip(axes, ("Training loss", "Validation loss"),
                                  ("Training loss", "Validation loss (full V)")):
         style_axis(ax, xlabel="Cumulative epoch", ylabel=ylabel, title=panel)
-        ax.set_yscale("log")
-        ax.yaxis.set_major_locator(LogLocator(base=10, numticks=8))
-        ax.yaxis.set_minor_formatter(NullFormatter())
+        if log_y:
+            ax.set_yscale("log")
+            ax.yaxis.set_major_locator(LogLocator(base=10, numticks=8))
+            ax.yaxis.set_minor_formatter(NullFormatter())
         ax.set_xlim(left=0)
         draw_cycle_rules(ax, boundaries)
+    if val_reference is not None:
+        value, text = val_reference
+        axes[1].axhline(value, color="#222222", linewidth=1.1, linestyle=(0, (5, 3)), zorder=2, label=text)
     axes[1].legend(frameon=True, framealpha=0.95, fontsize=9)
     fig.suptitle(title, fontsize=13, fontweight="bold")
     paths = save_figure_as_publication_formats(fig, figure_path)
